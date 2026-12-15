@@ -1,5 +1,10 @@
 /* Novedades: se muestran una vez cuando la app se actualiza. Al publicar una versión, añade una entrada arriba. */
 window.NOVEDADES = [
+  { v: 79, items: [
+    "Al empezar un viaje, la efeméride del día es la del sitio donde está el móvil: espera a la primera posición del GPS y ya no cuenta las de Asturias o Cantabria si estás lejos.",
+    "Viaje a un nuevo destino: «Desde» se rellena solo con tu ubicación actual.",
+    "El destino puede estar en cualquier país al que se llegue por carretera; si hace falta barco o avión, la app te lo dice."
+  ] },
   { v: 78, items: [
     "Viaje a un nuevo destino: ahora eliges el destino (y el origen) entre los lugares de la app, escribiendo o desde una lista, sin buscarlo en internet.",
     "Con la ruta preparada puedes revisar el mapa y pulsar «Validar e iniciar ruta» para empezar el viaje."

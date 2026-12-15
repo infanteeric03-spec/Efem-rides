@@ -1,8 +1,8 @@
 /* Service worker: guarda la app para que abra sin cobertura. */
-var CACHE = "ruta-historia-v78";
+var CACHE = "ruta-historia-v79";
 var ARCHIVOS = [
-  "./", "./index.html", "./style.css?v=78", "./engine.js?v=78", "./ui.js?v=78", "./drive.js?v=78", "./radio.js?v=78", "./explore.js?v=78", "./home.js?v=78", "./update.js?v=78", "./edits.js?v=78", "./summary.js?v=78", "./bt.js?v=78", "./fondos/costa.png", "./fondos/montanas.png", "./fondos/mapa.png", "./fondos/camino.png", "./fondos/arcos.png", "./fondos/radio.png", "./auto.js?v=78", "./routemap.js?v=78", "./guide.js?v=78", "./novedades.js?v=78", "./novedades-ui.js?v=78", "./dropdown.js?v=78", "./vendor/leaflet/leaflet.js", "./vendor/leaflet/leaflet.css", "./core.js?v=78",
-  "./data-asturias.js?v=78", "./data-cantabria.js?v=78", "./data-dias.js?v=78",
+  "./", "./index.html", "./style.css?v=79", "./engine.js?v=79", "./ui.js?v=79", "./drive.js?v=79", "./radio.js?v=79", "./explore.js?v=79", "./home.js?v=79", "./update.js?v=79", "./edits.js?v=79", "./summary.js?v=79", "./bt.js?v=79", "./fondos/costa.png", "./fondos/montanas.png", "./fondos/mapa.png", "./fondos/camino.png", "./fondos/arcos.png", "./fondos/radio.png", "./auto.js?v=79", "./routemap.js?v=79", "./guide.js?v=79", "./novedades.js?v=79", "./novedades-ui.js?v=79", "./dropdown.js?v=79", "./vendor/leaflet/leaflet.js", "./vendor/leaflet/leaflet.css", "./core.js?v=79",
+  "./data-asturias.js?v=79", "./data-cantabria.js?v=79", "./data-dias.js?v=79",
   "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png"
 ];
 

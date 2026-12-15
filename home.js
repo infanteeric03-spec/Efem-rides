@@ -33,16 +33,19 @@
       prov = prov.replace(/^Principado de /i, "").replace(/^Comunidad de /i, "").replace(/^Provincia de /i, "");
       var town = a.city || a.town || a.village || a.municipality || a.hamlet || a.suburb || a.county || "";
       if (!prov && !town) throw new Error("sin datos");
-      return { prov: prov, town: town, approx: false };
+      return { prov: prov, town: town, approx: false, country: a.country || "", cc: a.country_code || "" };
     });
   }
   function setLoc(lat, lon) {
     var near = nearestKnown(lat, lon);
-    if (near && (!loc || C.dist(lat, lon, loc.lat || 0, loc.lon || 0) > 2)) { loc = { prov: near.prov, town: near.town, approx: near.approx, lat: lat, lon: lon, t: Date.now() }; refresh(); }
+    var moved = !loc || C.dist(lat, lon, loc.lat || 0, loc.lon || 0) > 2;
+    if (near && moved) { loc = { prov: near.prov, town: near.town, approx: near.approx, lat: lat, lon: lon, t: Date.now() }; refresh(); }
+    /* Lejos de lo guardado y sin nada propio cerca: se olvida la provincia anterior para no contar efemérides de otro sitio. */
+    else if (!near && loc && C.dist(lat, lon, loc.lat || 0, loc.lon || 0) > 50) { loc = { prov: "", town: "", approx: true, lat: lat, lon: lon, t: Date.now() }; save("rch.loc", loc); refresh(); }
     if (!navigator.onLine) return Promise.resolve();
     return reverse(lat, lon).then(function (r) {
-      loc = { prov: r.prov, town: r.town, approx: false, lat: lat, lon: lon, t: Date.now() };
-      save("rch.loc", loc); refresh();
+      loc = { prov: r.prov, town: r.town, approx: false, country: r.country, cc: r.cc, lat: lat, lon: lon, t: Date.now() };
+      save("rch.loc", loc); return refresh();
     }).catch(function () { if (loc) save("rch.loc", loc); });
   }
   function locate(ask) {
@@ -156,13 +159,16 @@
     if (code === "CAN") words.push("cantabria", "cantabro", "cantabra", "santander", "torrelavega", "santillana del mar");
     items = local.slice(0, 6);
     renderCard(prov);
-    wikiDay(now).then(function (list) {
+    return wikiDay(now).then(function (list) {
       var extra = wikiItems(list, words, now, prov);
       var seen = {};
       var all = extra.concat(local).filter(function (x) { if (seen[x.text]) return false; seen[x.text] = 1; return true; });
       if (all.length < 3) {
-        var spain = wikiItems(list, ["espana", "espanol", "espanola"], now, "España").filter(function (x) { return !seen[x.text]; });
-        all = all.concat(spain.slice(0, 3 - all.length + 2));
+        /* Pocas de la provincia: se completan con las del país donde está el móvil (España si no se sabe). */
+        var inSpain = !loc || !loc.cc || loc.cc === "es";
+        var cw = inSpain ? ["espana", "espanol", "espanola"] : [norm(loc.country)].filter(function (w) { return w.length > 2; });
+        var ctry = cw.length ? wikiItems(list, cw, now, inSpain ? "España" : loc.country).filter(function (x) { return !seen[x.text]; }) : [];
+        all = all.concat(ctry.slice(0, 3 - all.length + 2));
       }
       all.sort(function (a, b) { return a.k - b.k; });
       var cur = items[idx] && items[idx].text;
@@ -215,8 +221,14 @@
   function refresh() {
     renderLabel();
     var key = loc ? norm(loc.prov) + "|" + norm(loc.town) : "";
-    if (key !== lastKey) { lastKey = key; build(); }
+    if (key !== lastKey) { lastKey = key; return build(); }
+    return Promise.resolve();
   }
+  /* Al empezar un viaje: fija la ubicación con la primera posición del GPS y espera a tener las efemérides de ese sitio. */
+  A.homeAt = function (lat, lon) {
+    var t = setLoc(lat, lon) || Promise.resolve();
+    return Promise.race([t, new Promise(function (r) { setTimeout(r, 12000); })]);
+  };
 
   A.Home = { _parseDay: parseDay, _clean: cleanWiki, refresh: refresh, locate: locate, wikiDay: wikiDay, mentions: mentions, namedIn: namedIn, norm: norm };
   build(); renderLabel(); locate(false);

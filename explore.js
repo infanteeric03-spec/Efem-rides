@@ -38,11 +38,22 @@
     }, function (e) { clearTimeout(to); drop(); throw e; });
   }
   var inflight = [];
-  function geocode(q) {
-    return getJSON(NOMI + "?format=jsonv2&limit=5&countrycodes=es,pt,fr,ad&accept-language=es&q=" + encodeURIComponent(q)).then(function (list) {
+  /* Sin limitar países: cualquier destino al que se llegue por carretera. Si hay origen, se prefieren los resultados cercanos a él. */
+  function geocode(q, near) {
+    var vb = "";
+    if (near) vb = "&viewbox=" + [near.lon - 12, near.lat + 12, near.lon + 12, near.lat - 12].map(function (x) { return x.toFixed(3); }).join(",") + "&bounded=0";
+    return getJSON(NOMI + "?format=jsonv2&limit=5&accept-language=es" + vb + "&q=" + encodeURIComponent(q)).then(function (list) {
       if (!list || !list.length) throw new Error("nogeo");
       var r = list[0];
       return { lat: +r.lat, lon: +r.lon, name: r.name || String(r.display_name).split(",")[0], full: r.display_name || "" };
+    });
+  }
+  function reverseName(lat, lon) {
+    return getJSON("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&accept-language=es&lat=" + lat.toFixed(5) + "&lon=" + lon.toFixed(5), 8000).then(function (j) {
+      var a = (j && j.address) || {};
+      var town = a.city || a.town || a.village || a.municipality || a.hamlet || a.suburb || a.county || "";
+      if (!town) throw new Error("sin nombre");
+      return town + (a.country && a.country_code !== "es" ? ", " + a.country : "");
     });
   }
   function myPosition() {
@@ -64,7 +75,30 @@
     return hit.length === 1 ? hit[0] : null;
   }
   function destOf(p) { return { lat: p.lat, lon: p.lon, name: p.n, full: p.n + ", " + (REGN[p.reg] || "España"), own: true }; }
-  function geocodeDest(t) { var p = placeByName(t); return p ? Promise.resolve(destOf(p)) : geocode(t); }
+  function geocodeDest(t, near) { var p = placeByName(t); return p ? Promise.resolve(destOf(p)) : geocode(t, near); }
+  /* «Desde» se rellena solo con la ubicación actual al abrir el panel; si no se toca, se usan esas coordenadas. */
+  var here = null;   // { lat, lon, name, label }
+  function fillFrom() {
+    var f = $("pFrom");
+    if (f.value.trim() && !(here && f.value === here.label)) return;
+    f.placeholder = "Buscando tu ubicación…";
+    myPosition().then(function (p) {
+      here = { lat: p.lat, lon: p.lon, name: "Tu ubicación", label: "Tu ubicación" };
+      if (!f.value.trim()) f.value = here.label;
+      f.placeholder = "Tu ubicación actual";
+      if (!navigator.onLine) return;
+      return reverseName(p.lat, p.lon).then(function (n) {
+        var was = here.label;
+        here.name = n; here.label = "Tu ubicación · " + n;
+        if (f.value === was) f.value = here.label;
+      }, function () { /* se queda «Tu ubicación» */ });
+    }, function () { f.placeholder = "Tu ubicación actual"; });
+  }
+  function originOf(t) {
+    if (!t) return myPosition();
+    if (here && t === here.label) return Promise.resolve({ lat: here.lat, lon: here.lon, name: here.name });
+    return geocodeDest(t);
+  }
   function fillPick() {
     var sel = $("pPick"); sel.textContent = "";
     var o0 = document.createElement("option"); o0.value = ""; o0.textContent = "Elegir un lugar de la app…"; sel.appendChild(o0);
@@ -91,10 +125,15 @@
     });
     box.hidden = false;
   }
+  /* Solo por tierra: si la ruta necesita un barco (ferry) o no hay carretera, no se prepara. */
   function routeBetween(a, b) {
-    return getJSON(OSRM + a.lon + "," + a.lat + ";" + b.lon + "," + b.lat + "?overview=full&geometries=geojson&alternatives=false&steps=false", 20000).then(function (j) {
+    return getJSON(OSRM + a.lon + "," + a.lat + ";" + b.lon + "," + b.lat + "?overview=full&geometries=geojson&alternatives=false&steps=true", 25000).then(function (j) {
+      if (j && j.code === "NoRoute") throw new Error("noland");
       if (!j || j.code !== "Ok" || !j.routes || !j.routes.length) throw new Error("noroute");
       var r = j.routes[0];
+      var ferry = (r.legs || []).some(function (l) { return (l.steps || []).some(function (s) { return s.mode === "ferry"; }); });
+      var snap = (j.waypoints || []).some(function (w) { return w.distance > 15000; });   // el punto queda lejos de cualquier carretera
+      if (ferry || snap) throw new Error("noland");
       return { km: r.distance / 1000, min: r.duration / 60, pts: r.geometry.coordinates.map(function (c) { return [c[1], c[0]]; }) };
     });
   }
@@ -362,14 +401,17 @@
     function alive(x) { if (my !== job) throw new Error("cancel"); return x; }
     status("Buscando " + toText + "…");
     progress(0.02);
-    Promise.all([fromText ? geocodeDest(fromText) : myPosition(), geocodeDest(toText)]).then(alive).then(function (r) {
-      origin = r[0]; dest = r[1];
+    originOf(fromText).then(alive).then(function (o) {
+      origin = o;
+      return geocodeDest(toText, origin);
+    }).then(alive).then(function (d) {
+      dest = d;
       status("Calculando la ruta de " + origin.name + " a " + dest.name + "…");
       progress(0.06);
       return routeBetween(origin, dest);
     }).then(alive).then(function (rt) {
       route = rt;
-      var line = thin(rt.pts, 0.15), samples = resample(line, 4), pages = {}, done = 0;
+      var line = thin(rt.pts, 0.15), samples = resample(line, Math.max(4, rt.km / 150)), pages = {}, done = 0;   // en rutas largas, como mucho unas 150 búsquedas
       status("Ruta de " + C.fmtKm(rt.km) + ". Buscando los pueblos del camino…");
       var queue = samples.slice(), workers = [];
       function work() {
@@ -422,6 +464,7 @@
       }
       status(msg === "nogeo" ? "No encuentro ese lugar. Prueba con un nombre más completo, por ejemplo \"León, España\"." :
         msg === "nogps" ? "No tengo tu ubicación. Escribe también desde dónde sales." :
+        msg === "noland" ? "A ese destino no se puede llegar solo por tierra desde el punto de salida (haría falta barco o avión)." :
         msg === "noroute" ? "No he podido calcular la ruta entre esos dos puntos." :
         "No he podido preparar el viaje. Comprueba la conexión e inténtalo otra vez.", "warn");
     }).then(function () {
@@ -538,7 +581,7 @@
     $("pToggle").setAttribute("aria-expanded", open ? "true" : "false");
     $("pToggle").querySelector(".prep-plus").textContent = open ? "−" : "+";
     $("pMini").classList.toggle("off", open);
-    if (open) setTimeout(function () { $("pTo").focus(); }, 50);
+    if (open) { fillFrom(); setTimeout(function () { $("pTo").focus(); }, 50); }
   }
   $("pToggle").addEventListener("click", function () { setOpen($("pPanel").hidden); });
   fillPick();

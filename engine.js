@@ -265,7 +265,9 @@
     T.dayMsg = key;
     /* Primero la lista de la tarjeta de inicio (de tu provincia), una distinta en cada viaje. */
     var txt = App.nextHomeEfem ? App.nextHomeEfem() : "";
-    if (!txt) {
+    /* Las efemérides propias (Asturias y Cantabria) solo si el móvil está por allí. */
+    var c = run.cur, nearApp = !c || L.some(function (p) { return !p.src && C.dist(c.lat, c.lon, p.lat, p.lon) < 80; });
+    if (!txt && nearApp) {
       var r = C.today(d, E);
       if (r.exact.length) txt = r.exact[0].t;
       else if (r.month.length) txt = "Una efeméride de este mes. " + r.month[0].t;
@@ -289,6 +291,11 @@
     run.acc = acc;
     run.lastFix = { lat: lat, lon: lon, t: t };
     run.cur = { lat: lat, lon: lon };
+    if (run.todayWait && (acc == null || acc <= 1000)) {
+      run.todayWait = false;
+      var Tt = T;
+      (App.homeAt ? App.homeAt(lat, lon) : Promise.resolve()).then(function () { if (run.on && App.trip() === Tt) todayMsg(Tt); });
+    }
     if (!run.anchor) run.anchor = { lat: lat, lon: lon };
     else if (C.dist(run.anchor.lat, run.anchor.lon, lat, lon) > 0.03) {
       run.heading = bearing(run.anchor.lat, run.anchor.lon, lat, lon);
@@ -397,7 +404,12 @@
     /* Se calla lo anterior y el saludo entra el primero en la cola: saludo, efeméride del día y luego los datos. */
     if (NS) NS.stop(); else if (synth) synth.cancel();
     speak(sim ? "Empieza la ruta de prueba." : greeting(), false);
-    if (S.today) todayMsg(App.trip());
+    /* La efeméride del día espera a la primera posición: así es la del sitio donde está el móvil, no la de la última vez. */
+    run.todayWait = false;
+    if (S.today) {
+      if (sim) todayMsg(App.trip());
+      else run.todayWait = true;
+    }
     emit("trip"); emit("status", App.status);
   }
 

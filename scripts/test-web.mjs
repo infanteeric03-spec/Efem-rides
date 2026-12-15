@@ -159,7 +159,7 @@ console.log("\nNovedades");
   check(shown, "tras actualizar sale la lista de novedades", "no salió");
   await page.evaluate(() => [...document.querySelectorAll(".modal:not([hidden]) .btn")].pop().click());
   const saved = await page.evaluate(() => localStorage.getItem("rch.novSeen"));
-  check(saved && +saved >= 78, "al cerrarla se recuerda la versión vista (" + saved + ")", "no se guardó");
+  check(saved && +saved >= 79, "al cerrarla se recuerda la versión vista (" + saved + ")", "no se guardó");
   await ctx.close();
 }
 
@@ -216,6 +216,51 @@ console.log("\nDestino de la lista");
   const on = await page.evaluate(() => ({ run: window.App.run.on, ok: JSON.parse(localStorage.getItem("rch.routes") || localStorage.getItem("rch.route") || "null") }));
   check(on.run === true, "validar e iniciar ruta empieza el viaje", "el viaje no empezó");
   check(!errs.length, "sin errores de JavaScript al elegir destino", errs.slice(0, 3).join(" | "));
+  await ctx.close();
+}
+
+/* ---------- Fuera de Asturias y Cantabria ---------- */
+console.log("\nFuera de la zona (República Dominicana)");
+{
+  const SD = { latitude: 18.4861, longitude: -69.9312 };
+  const { ctx, page, errs } = await mk({ geolocation: SD });
+  const CORS = { "access-control-allow-origin": "*" };
+  const today = new Date(), MES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+  const wt = "== Acontecimientos ==\n* [[1844]]: En Santo Domingo se proclama la independencia de la República Dominicana frente a Haití.\n* [[1900]]: En Asturias se inaugura una línea de ferrocarril minero de prueba.";
+  let osrmMode = "noroute";
+  await page.route((u) => /wikipedia\.org/.test(u.href), (r) => r.fulfill({ status: 200, contentType: "application/json", headers: CORS,
+    body: JSON.stringify(/action=parse/.test(r.request().url()) ? { parse: { wikitext: wt } } : { query: { pages: [] } }) }));
+  await page.route((u) => /nominatim\.openstreetmap\.org\/reverse/.test(u.href), (r) => r.fulfill({ status: 200, contentType: "application/json", headers: CORS,
+    body: JSON.stringify({ address: { city: "Santo Domingo", state: "Distrito Nacional", country: "República Dominicana", country_code: "do" } }) }));
+  await page.route((u) => /nominatim\.openstreetmap\.org\/search/.test(u.href), (r) => r.fulfill({ status: 200, contentType: "application/json", headers: CORS,
+    body: JSON.stringify([{ lat: "40.4168", lon: "-3.7038", name: "Madrid", display_name: "Madrid, Comunidad de Madrid, España" }]) }));
+  await page.route((u) => /router\.project-osrm\.org/.test(u.href), (r) => r.fulfill({ status: 200, contentType: "application/json", headers: CORS,
+    body: JSON.stringify(osrmMode === "noroute" ? { code: "NoRoute" } : { code: "Ok", waypoints: [{ distance: 5 }, { distance: 5 }], routes: [{ distance: 90000, duration: 5400, legs: [{ steps: [{ mode: "driving" }, { mode: "ferry" }] }], geometry: { coordinates: [[-69.93, 18.48], [-69.3, 18.45]] } }] }) }));
+  await page.addInitScript(() => {
+    localStorage.setItem("rch.loc", JSON.stringify({ prov: "Asturias", town: "Oviedo", approx: false, lat: 43.36, lon: -5.85, t: Date.now() - 86400000 }));
+    window.__said = [];
+    const s = window.speechSynthesis;
+    if (s) { s.speak = (u) => { window.__said.push(u.text); setTimeout(() => { u.onend && u.onend(); }, 30); }; }
+  });
+  await page.goto(BASE + "index.html"); await page.waitForTimeout(900);
+  await page.click("#btnStart");
+  await page.waitForFunction(() => window.__said.some((x) => /^Hoy es/.test(x)), null, { timeout: 15000 }).catch(() => {});
+  const said = await page.evaluate(() => window.__said);
+  const day = said.filter((x) => /^Hoy es/.test(x)).join(" | ");
+  check(/Santo Domingo/.test(day), "la efeméride del día es la del sitio donde está el móvil", "dijo: " + day);
+  check(!/Asturias|Oviedo|Gijón|Cantabria|Santander/.test(said.join(" ")), "no cuenta nada de Asturias ni Cantabria estando lejos", said.join(" | "));
+  await page.evaluate(() => window.App.stop());
+  await page.click("#t-lugares"); await page.click("#pToggle");
+  await page.waitForFunction(() => /Santo Domingo/.test(document.getElementById("pFrom").value), null, { timeout: 8000 }).catch(() => {});
+  const from = await page.inputValue("#pFrom");
+  check(/^Tu ubicación · Santo Domingo/.test(from), "al abrir el panel, «Desde» se rellena con la ubicación actual (" + from + ")", "valor: " + from);
+  await page.fill("#pTo", "Madrid"); await page.click("#pGo");
+  await page.waitForFunction(() => /solo por tierra/.test(document.getElementById("pStatus").textContent), null, { timeout: 8000 }).catch(() => {});
+  check(/solo por tierra/.test(await page.textContent("#pStatus")), "un destino sin carretera desde allí se rechaza (solo por tierra)", await page.textContent("#pStatus"));
+  osrmMode = "ferry";
+  await page.fill("#pTo", "Isla Saona"); await page.click("#pGo"); await page.waitForTimeout(1500);
+  check(/solo por tierra/.test(await page.textContent("#pStatus")), "una ruta que necesita barco también se rechaza", await page.textContent("#pStatus"));
+  check(!errs.length, "sin errores de JavaScript fuera de la zona", errs.slice(0, 3).join(" | "));
   await ctx.close();
 }
 
